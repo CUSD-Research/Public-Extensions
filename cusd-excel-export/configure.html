@@ -15,6 +15,44 @@
       sheet-selection dialog. Only the sheets you tick here can ever be exported.
     </p>
 
+<fieldset>
+  <legend>Export mode</legend>
+
+  <div class="row">
+    <label>
+      <input type="radio"
+             name="exportMode"
+             id="staticMode"
+             value="static"
+             checked/>
+      Export selected worksheets
+    </label>
+  </div>
+
+  <div class="row">
+    <label>
+      <input type="radio"
+             name="exportMode"
+             id="parameterMode"
+             value="parameter"/>
+      Export based on a Tableau parameter
+    </label>
+  </div>
+
+  <div id="parameterConfig" hidden>
+    <div class="row">
+      <label for="parameterSelect">
+        Tableau parameter
+      </label>
+      <select id="parameterSelect">
+        <option value="">Select a parameter</option>
+      </select>
+    </div>
+
+    <div id="parameterMappings"></div>
+  </div>
+</fieldset>
+    
     <fieldset>
       <legend>Sheets allowed to export</legend>
       <div id="sheetList"><span class="empty">Loading worksheets…</span></div>
