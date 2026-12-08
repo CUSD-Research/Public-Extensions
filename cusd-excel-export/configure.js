@@ -31,6 +31,15 @@
   var footerTextEl = document.getElementById("footerText");
   var buttonLabelEl = document.getElementById("buttonLabel");
 
+  var staticModeEl = document.getElementById("staticMode");
+  var parameterModeEl = document.getElementById("parameterMode");
+  var parameterConfigEl = document.getElementById("parameterConfig");
+  var parameterSelectEl = document.getElementById("parameterSelect");
+  var parameterMappingsEl = document.getElementById("parameterMappings");
+
+  var parameters = [];
+  var parameterMappings = Object.create(null);
+
   // sheetName -> { allowed, columns, exclude:{name:true}, sort:[{field,dir}],
   //               across:[name], value, pendingCrosstab }
   var state = {};
@@ -288,6 +297,90 @@
     buttonLabelEl.value = current.buttonLabel || "Download to Excel";
   }
 
+  function renderParameterMappings() {
+  parameterMappingsEl.innerHTML = "";
+
+  var parameter = parameters.find(function (p) {
+    return p.name === parameterSelectEl.value;
+  });
+
+  if (!parameter) { return; }
+
+  parameter.values.forEach(function (value) {
+    var block = el("div", "sub-block");
+
+    block.appendChild(
+      el("div", "sub-title", value)
+    );
+
+    if (!Array.isArray(parameterMappings[value])) {
+      parameterMappings[value] = [];
+    }
+
+    order.forEach(function (name) {
+      block.appendChild(
+        checkboxRow(
+          name,
+          parameterMappings[value].indexOf(name) !== -1,
+          function (checked) {
+            var list = parameterMappings[value];
+
+            if (checked && list.indexOf(name) === -1) {
+              list.push(name);
+            } else if (!checked) {
+              parameterMappings[value] = list.filter(
+                function (n) { return n !== name; }
+              );
+            }
+          }
+        )
+      );
+    });
+
+    parameterMappingsEl.appendChild(block);
+  });
+}
+
+function initializeParameterConfig(data) {
+  parameters = data.parameters || [];
+
+  var current = data.current || {};
+
+  parameterMappings = Object.assign(
+    Object.create(null),
+    current.parameterMappings || {}
+  );
+
+  parameters.forEach(function (p) {
+    var option = document.createElement("option");
+    option.value = p.name;
+    option.textContent = p.name;
+    parameterSelectEl.appendChild(option);
+  });
+
+  parameterSelectEl.value = current.parameterName || "";
+
+  parameterModeEl.checked =
+    current.exportMode === "parameter";
+
+  staticModeEl.checked = !parameterModeEl.checked;
+
+  function updateMode() {
+    parameterConfigEl.hidden = !parameterModeEl.checked;
+    renderParameterMappings();
+  }
+
+  staticModeEl.addEventListener("change", updateMode);
+  parameterModeEl.addEventListener("change", updateMode);
+
+  parameterSelectEl.addEventListener("change", function () {
+    parameterMappings = Object.create(null);
+    renderParameterMappings();
+  });
+
+  updateMode();
+}
+  
   function onSave() {
     var allowedSheets = [], sheetConfig = {};
     order.forEach(function (name) {
@@ -307,6 +400,11 @@
     });
 
     var cfg = {
+    exportMode: parameterModeEl.checked
+    ? "parameter"
+    : "static",
+      parameterName: parameterSelectEl.value,
+      parameterMappings: parameterMappings,
       allowedSheets: allowedSheets,
       sheetConfig: sheetConfig,
       filenamePrefix: (prefixEl.value || "CUSD_Export").trim(),
@@ -327,6 +425,7 @@
       var data = {};
       try { data = JSON.parse(openPayload) || {}; } catch (e) { data = {}; }
       render(data.sheets || [], data.current || {});
+      initializeParameterConfig(data);
       saveBtn.addEventListener("click", onSave);
       cancelBtn.addEventListener("click", onCancel);
     })
