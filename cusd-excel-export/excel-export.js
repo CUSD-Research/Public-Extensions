@@ -29,6 +29,9 @@
 
   // Settings keys (stored per-extension-instance via tableau.extensions.settings).
   var KEYS = {
+    exportMode: "exportMode",
+    parameterName: "parameterName",
+    parameterMappings: "parameterMappings",
     allowedSheets: "allowedSheets",   // JSON array of worksheet names
     sheetConfig: "sheetConfig",       // JSON { sheetName: {exclude, sort, across, value} }
     filenamePrefix: "filenamePrefix", // string
@@ -80,9 +83,56 @@
   }
 
   function getAllowedSheets() {
-    var arr = getJsonSetting(KEYS.allowedSheets, []);
-    return Array.isArray(arr) ? arr : [];
+  var arr = getJsonSetting(KEYS.allowedSheets, []);
+  return Array.isArray(arr) ? arr : [];
+}
+
+async function getExportSheets() {
+  var allowed = getAllowedSheets();
+
+  var mode = getSetting(KEYS.exportMode, "static");
+
+  if (mode !== "parameter") {
+    return allowed;
   }
+
+  var parameterName = getSetting(
+    KEYS.parameterName, ""
+  );
+
+  var mappings = getJsonSetting(
+    KEYS.parameterMappings, {}
+  ) || {};
+
+  var dashboard =
+    tableau.extensions.dashboardContent.dashboard;
+
+  var parameters = await dashboard.getParametersAsync();
+
+  var parameter = parameters.find(function (p) {
+    return p.name === parameterName;
+  });
+
+  if (!parameter) {
+    throw new Error(
+      "Configured export parameter was not found."
+    );
+  }
+
+  var value = String(parameter.currentValue.value);
+
+  var selected = Object.prototype.hasOwnProperty.call(
+    mappings, value
+  ) ? mappings[value] : [];
+
+  if (!Array.isArray(selected)) {
+    selected = [];
+  }
+
+  return allowed.filter(function (name) {
+    return selected.indexOf(name) !== -1;
+  });
+}
 
   // Per-sheet column/layout choices. Absent (a workbook configured before this
   // existed) means "every column, flat table" — the previous behaviour.
@@ -580,15 +630,18 @@
 
   // --- main click handler ---------------------------------------------------
   async function onDownloadClick() {
-    var allowed = getAllowedSheets();
+  btn.disabled = true;
+
+  try {
+    var allowed = await getExportSheets();
+
     if (!allowed.length) {
-      setStatus("Nothing to export — configure the allowed sheets first.", true);
+      setStatus(
+        "No worksheets configured for this selection.",
+        true
+      );
       return;
     }
-
-    btn.disabled = true;   // dim the icon while it works; no text overlay
-
-    try {
       var dashboard = tableau.extensions.dashboardContent.dashboard;
       var byName = {};
       dashboard.worksheets.forEach(function (w) { byName[w.name] = w; });
@@ -716,9 +769,33 @@
       sheets.push(await describeSheet(dashboard.worksheets[i]));
     }
 
+    var tableauParameters =
+  await dashboard.getParametersAsync();
+
+var parameters = tableauParameters
+  .filter(function (p) {
+    return p.allowableValues &&
+      Array.isArray(p.allowableValues.allowableValues);
+  })
+  .map(function (p) {
+    return {
+      name: p.name,
+      values: p.allowableValues.allowableValues.map(
+        function (v) {
+          return String(v.value);
+        }
+      )
+    };
+  });
     var payload = JSON.stringify({
-      sheets: sheets,
-      current: {
+  sheets: sheets,
+  parameters: parameters,
+  current: {
+    exportMode: getSetting(KEYS.exportMode, "static"),
+    parameterName: getSetting(KEYS.parameterName, ""),
+    parameterMappings: getJsonSetting(
+      KEYS.parameterMappings, {}
+    ),
         allowedSheets: getAllowedSheets(),
         sheetConfig: getJsonSetting(KEYS.sheetConfig, {}) || {},
         filenamePrefix: getSetting(KEYS.filenamePrefix, "CUSD_Export"),
@@ -736,6 +813,9 @@
         if (!closePayload || closePayload === "cancel") { return; }
         var cfg = JSON.parse(closePayload);
         var s = tableau.extensions.settings;
+        s.set(KEYS.exportMode, cfg.exportMode || "static");
+        s.set(KEYS.parameterName, cfg.parameterName || "");
+        s.set(KEYS.parameterMappings, JSON.stringify(cfg.parameterMappings || {}));
         s.set(KEYS.allowedSheets, JSON.stringify(cfg.allowedSheets || []));
         s.set(KEYS.sheetConfig, JSON.stringify(cfg.sheetConfig || {}));
         s.set(KEYS.filenamePrefix, cfg.filenamePrefix || "CUSD_Export");
